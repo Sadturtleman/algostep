@@ -1433,6 +1433,10 @@ summary {
 .diagram-node:active {
   cursor: grabbing;
 }
+.diagram-node:not([role="button"]) {
+  cursor: default;
+  touch-action: auto;
+}
 .diagram-node:focus .node,
 .diagram-node.dragging .node {
   stroke: var(--accent);

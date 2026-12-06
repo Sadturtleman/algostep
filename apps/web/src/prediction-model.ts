@@ -43,26 +43,26 @@ function fields(value: any, prefix = "", out: Record<string, Value> = {}) {
 }
 export const answerText = (value: Value) =>
   Array.isArray(value) ? JSON.stringify(value) : String(value);
+export function parseArrayAnswer(input: string, numeric: boolean): unknown[] {
+  try {
+    const parsed = JSON.parse(input);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {}
+  const raw = input.trim().replace(/^\[|\]$/g, "");
+  if (!raw) return [];
+  if (raw.includes(",")) return raw.split(",").map((s) => s.trim());
+  return numeric ? raw.split(/\s+/) : [raw];
+}
 export function matchesAnswer(input: string, value: Value) {
   if (typeof value === "number")
     return input.trim() !== "" && Number(input.trim()) === value;
   if (Array.isArray(value)) {
-    let actual: unknown;
-    try {
-      actual = JSON.parse(input);
-    } catch {}
-    if (!Array.isArray(actual)) {
-      const raw = input.trim().replace(/^\[|\]$/g, "");
-      actual = raw
-        ? raw.includes(",")
-          ? raw.split(",").map((s) => s.trim())
-          : value.every((v) => typeof v === "number")
-            ? raw.split(/\s+/)
-            : [raw]
-        : [];
-    }
+    const actual = parseArrayAnswer(
+      input,
+      value.every((v) => typeof v === "number"),
+    );
     return (
-      JSON.stringify((actual as unknown[]).map(String)) ===
+      JSON.stringify(actual.map(String)) ===
       JSON.stringify(value.map(String))
     );
   }

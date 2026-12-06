@@ -232,6 +232,8 @@ export function DiagramCanvas({
   label,
   legend,
   arrayLayout = false,
+  fixedIndices = false,
+  onReorder,
   responsiveFit = true,
   onSelect,
 }: {
@@ -240,9 +242,12 @@ export function DiagramCanvas({
   label: string;
   legend?: React.ReactNode;
   arrayLayout?: boolean;
+  fixedIndices?: boolean;
+  onReorder?: (from: number, to: number) => void;
   responsiveFit?: boolean;
   onSelect?: (id: string) => void;
 }) {
+  const movable = !fixedIndices || !!onReorder;
   const [order, setOrder] = useState<Slots>([]),
     [zoom, setZoom] = useState(1),
     [layout, setLayout] = useState("auto");
@@ -322,7 +327,7 @@ export function DiagramCanvas({
   const positioned = useDiagramMotion(
     targets,
     activePreview,
-    usingGrid && (activePreview !== null || order.length > 0),
+    !!onReorder || (usingGrid && (activePreview !== null || order.length > 0)),
   );
   const dropPosition = activePreview ? gridPosition(activePreview.index) : null;
   const width = Math.max(
@@ -340,7 +345,7 @@ export function DiagramCanvas({
   bounds.current = { width, height };
   useEffect(() => {
     const surface = svg.current;
-    if (!surface) return;
+    if (!surface || !movable) return;
     // Leave panning available on the empty canvas. SVG shapes alone do not
     // reliably keep the browser from claiming a touch gesture for scrolling.
     const captureNodeTouch = (event: TouchEvent) => {
@@ -354,7 +359,7 @@ export function DiagramCanvas({
       passive: false,
     });
     return () => surface.removeEventListener("touchstart", captureNodeTouch);
-  }, []);
+  }, [movable]);
   useEffect(() => {
     if (!responsiveFit || !viewport.current) return;
     let previousWidth = -1;
@@ -382,8 +387,15 @@ export function DiagramCanvas({
     return new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
   };
   const commit = (id: string, index: number) => {
-    setOrder(placeInSlot(currentOrder, id, index));
-    setLayout("grid");
+    if (fixedIndices) {
+      const from = currentOrder.indexOf(id);
+      if (!onReorder || from < 0 || from === index || index >= nodes.length)
+        return;
+      onReorder(from, index);
+    } else {
+      setOrder(placeInSlot(currentOrder, id, index));
+      setLayout("grid");
+    }
     track("VISUALIZATION_CONTROL", { action: "move_node" });
   };
   const dragPosition = (e: React.PointerEvent, active: Drag) => {
@@ -399,7 +411,8 @@ export function DiagramCanvas({
       0,
       Math.min(rows - 1, Math.round((position.y - firstY) / stepY)),
     );
-    return row * columns + col;
+    const slot = row * columns + col;
+    return fixedIndices ? Math.min(slot, nodes.length - 1) : slot;
   };
   const clearDrag = () => {
     const pointerId = drag.current?.pointerId;
@@ -416,34 +429,38 @@ export function DiagramCanvas({
   return (
     <div className="diagram-canvas">
       <div className="diagram-toolbar">
-        <label>
-          배치
-          <span className="diagram-layout-select">
-            <select
-              aria-label={`${label} 배치`}
-              value={layout}
-              onChange={(e) => {
-                track("VISUALIZATION_CONTROL", { action: "layout" });
-                resetOrder(e.target.value);
+        {!fixedIndices && (
+          <>
+            <label>
+              배치
+              <span className="diagram-layout-select">
+                <select
+                  aria-label={`${label} 배치`}
+                  value={layout}
+                  onChange={(e) => {
+                    track("VISUALIZATION_CONTROL", { action: "layout" });
+                    resetOrder(e.target.value);
+                  }}
+                >
+                  <option value="auto">자동</option>
+                  <option value="circle">원형</option>
+                  <option value="grid">격자</option>
+                </select>
+                <ChevronDown size={16} aria-hidden="true" />
+              </span>
+            </label>
+            <button
+              className="secondary"
+              onClick={() => {
+                resetOrder("auto");
+                track("VISUALIZATION_CONTROL", { action: "reset" });
+                setZoom(1);
               }}
             >
-              <option value="auto">자동</option>
-              <option value="circle">원형</option>
-              <option value="grid">격자</option>
-            </select>
-            <ChevronDown size={16} aria-hidden="true" />
-          </span>
-        </label>
-        <button
-          className="secondary"
-          onClick={() => {
-            resetOrder("auto");
-            track("VISUALIZATION_CONTROL", { action: "reset" });
-            setZoom(1);
-          }}
-        >
-          배치 초기화
-        </button>
+              배치 초기화
+            </button>
+          </>
+        )}
         <button
           className="secondary"
           onClick={() => {
@@ -480,10 +497,13 @@ export function DiagramCanvas({
         </label>
         <span>{Math.round(zoom * 100)}%</span>
       </div>
-      <p className="caption">
-        요소를 빈 칸이나 다른 요소 사이로 끌어 놓으세요. 방향키로도 한 칸씩 옮길
-        수 있어요.
-      </p>
+      {movable && (
+        <p className="caption">
+          {fixedIndices
+            ? "블록을 원하는 인덱스로 끌거나 방향키로 옮겨 배열 순서를 바꾸세요."
+            : "요소를 빈 칸이나 다른 요소 사이로 끌어 놓으세요. 방향키로도 한 칸씩 옮길 수 있어요."}
+        </p>
+      )}
       <div
         ref={viewport}
         className="diagram-scroll"
@@ -635,16 +655,17 @@ export function DiagramCanvas({
                   ? "diagram-node dragging"
                   : "diagram-node"
               }
-              role="button"
-              tabIndex={0}
-              aria-label={`${n.label}${n.detail ? " · " + n.detail : ""} ${onSelect ? "선택" : "이동"}`}
+              role={movable ? "button" : undefined}
+              tabIndex={movable ? 0 : undefined}
+              aria-label={`${n.label}${n.detail ? " · " + n.detail : ""}${onSelect ? " 선택" : movable ? " 이동" : ""}`}
               aria-pressed={onSelect ? n.state === "active" : undefined}
               onClick={(e) => {
                 if (e.detail === 0) onSelect?.(n.id);
               }}
               data-node-id={n.id}
               onPointerDown={(e) => {
-                if (e.button !== 0 || drag.current || !svg.current) return;
+                if (!movable || e.button !== 0 || drag.current || !svg.current)
+                  return;
                 const p = point(e);
                 if (!p) return;
                 svg.current.setPointerCapture(e.pointerId);
@@ -664,7 +685,7 @@ export function DiagramCanvas({
                   return;
                 }
                 const direction = directions[e.key];
-                if (!direction) return;
+                if (!direction || !movable) return;
                 e.preventDefault();
                 if (drag.current) return;
                 const index = currentOrder.indexOf(n.id);
@@ -728,7 +749,9 @@ export function DiagramCanvas({
             <span>● 방문/결과</span>
           </>
         )}
-        <span>드래그는 그림 배치만 바꾸며 알고리즘 데이터는 유지돼요.</span>
+        {!fixedIndices && (
+          <span>드래그는 그림 배치만 바꾸며 알고리즘 데이터는 유지돼요.</span>
+        )}
       </div>
     </div>
   );
