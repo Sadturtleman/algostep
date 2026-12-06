@@ -121,15 +121,17 @@ test("graph and tree nodes accept mouse and keyboard answers; advanced state fie
     });
   }
 });
-test("prediction array inserts into grid slots and can cancel a drag", async ({
+test("dragging edits the bubble prediction answer and leaves the question in index order", async ({
   page,
 }) => {
   await login(page);
   await page.goto("/learn/bubble-sort/predict/1");
-  const diagram = page.getByRole("img", { name: "배열 인덱스와 포인터" });
-  const first = diagram.locator('[data-node-id="0"]');
-  const second = diagram.locator('[data-node-id="1"]');
-  const third = diagram.locator('[data-node-id="2"]');
+  const current = page.getByRole("img", { name: "배열 인덱스와 포인터" });
+  const diagram = page.getByRole("img", { name: "예측할 배열 순서" });
+  const input = page.getByRole("textbox", { name: "다음 상태의 값" });
+  const first = diagram.getByRole("button", { name: /^8 ·/ });
+  const second = diagram.getByRole("button", { name: /^7 ·/ });
+  const third = diagram.getByRole("button", { name: /^6 ·/ });
   const firstSlot = await first.getAttribute("transform");
   const secondSlot = await second.getAttribute("transform");
   const thirdSlot = await third.getAttribute("transform");
@@ -186,19 +188,53 @@ test("prediction array inserts into grid slots and can cancel a drag", async ({
   await expect(first).toHaveAttribute("transform", firstSlot!);
   await expect(second).toHaveAttribute("transform", secondSlot!);
   await expect(third).toHaveAttribute("transform", thirdSlot!);
+  await expect(input).toHaveValue("");
 
   await drag();
   await page.mouse.up();
   await expect(first).toHaveAttribute("transform", thirdSlot!);
-  await first.press("ArrowDown");
-  await expect(first).toHaveAttribute("transform", "translate(315 175)");
-  const q = checkpoints("bubble-sort")[0];
-  await page
-    .getByRole("textbox", { name: "다음 상태의 값" })
-    .fill(answerText(q.answer));
+  await expect(input).toHaveValue("[7,6,8,5,4,3,2,1]");
+  await expect(first).toHaveAccessibleName(/\[2\]/);
+  await first.press("ArrowLeft");
+  await expect(input).toHaveValue("[7,8,6,5,4,3,2,1]");
+  await expect(current.getByRole("button")).toHaveCount(0);
+  await expect(current.locator(".diagram-node > text:first-of-type")).toHaveText(
+    ["8", "7", "6", "5", "4", "3", "2", "1"],
+  );
   await page.getByRole("button", { name: "정답 확인" }).click();
   await expect(page.getByText("정답이에요!", { exact: true })).toBeVisible();
 });
+
+for (const topic of ["bubble-sort", "binary-search"]) {
+  test(`moving a block changes the input and next step in ${topic}`, async ({ page }) => {
+    await login(page);
+    await page.goto(`/learn/${topic}/concept`);
+    await page.getByRole("tab", { name: "단계별 예제" }).click();
+    await page.getByText("입력값 직접 바꾸기", { exact: true }).click();
+    const values = page.getByLabel("예제 값", { exact: true });
+    const binary = topic === "binary-search";
+    await values.fill(binary ? "1, 2, 3" : "2, 1");
+    if (binary) await page.getByLabel("예제 목표").fill("2");
+    await page.getByRole("button", { name: "예제 적용 · 처음부터" }).click();
+    const next = page.getByRole("button", { name: "다음 단계", exact: true });
+    if (binary) await next.click();
+    const board = page.getByRole("img", { name: "배열 인덱스와 포인터" });
+    const two = board.getByRole("button", { name: /^2 ·/ });
+    await two.press(binary ? "ArrowLeft" : "ArrowRight");
+    await expect(values).toHaveValue(binary ? "2, 1, 3" : "1, 2");
+    await expect(two).toHaveAccessibleName(binary ? /\[0\]/ : /\[1\]/);
+    await expect(page.getByText("초기 상태", { exact: true })).toBeVisible();
+    await next.click();
+    if (binary) {
+      await expect(board.locator(".diagram-node > text:first-of-type")).toHaveText(["1", "2", "3"]);
+      await next.click();
+      await expect(two).toHaveAccessibleName(/\[1\].*mid/);
+    } else {
+      await expect(page.getByText("정렬 완료", { exact: true })).toBeVisible();
+      await expect(board.locator(".diagram-node > text:first-of-type")).toHaveText(["1", "2"]);
+    }
+  });
+}
 
 test("all prediction steps are solvable without leaking next-state explanations; mobile never creates a code record", async ({
   page,

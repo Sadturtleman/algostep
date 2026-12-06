@@ -184,10 +184,14 @@ export function Structure({
   vars,
   topic,
   arrayStep,
+  onArrayChange,
+  arrayLabel = "배열 인덱스와 포인터",
 }: {
   vars: any;
   topic: string;
   arrayStep?: ArrayStep;
+  onArrayChange?: (values: number[]) => void;
+  arrayLabel?: string;
 }) {
   const matrix = topic === "graph-matrix" ? vars.matrix : vars.buckets;
   if (Array.isArray(matrix))
@@ -388,8 +392,17 @@ export function Structure({
       <div className={arrayStep ? "array-board trace-array" : "array-board"}>
         <DiagramCanvas
           key={topic}
-          label="배열 인덱스와 포인터"
+          label={arrayLabel}
           arrayLayout
+          fixedIndices={bubble || topic === "binary-search"}
+          onReorder={
+            onArrayChange && ((from, to) => {
+              const reordered = a.slice();
+              const [moved] = reordered.splice(from, 1);
+              reordered.splice(to, 0, moved);
+              onArrayChange(reordered);
+            })
+          }
           legend={
             arrayStep && (
               <>
@@ -404,16 +417,19 @@ export function Structure({
           }
           nodes={a.slice(0, 30).map((v: any, i: number) => {
             const { state, note } = cell(i, v);
-            let motionKey: string | undefined;
-            if (arrayStep && (typeof v === "number" || typeof v === "string")) {
+            let valueKey: string | undefined;
+            if (
+              (arrayStep || onArrayChange) &&
+              (typeof v === "number" || typeof v === "string")
+            ) {
               // Stable sorts preserve the relative order of equal values.
               const occurrence = occurrences.get(v) ?? 0;
               occurrences.set(v, occurrence + 1);
-              motionKey = JSON.stringify([arrayName, v, occurrence]);
+              valueKey = JSON.stringify([arrayName, v, occurrence]);
             }
             return {
-              id: String(i),
-              motionKey,
+              id: onArrayChange && valueKey ? valueKey : String(i),
+              motionKey: arrayStep ? valueKey : undefined,
               x: 75 + (i % 6) * 120,
               y: (arrayStep ? 80 : 65) + Math.floor(i / 6) * 110,
               label: typeof v === "object" ? JSON.stringify(v) : String(v),
@@ -475,6 +491,13 @@ function CoreLessonDiagram({ topic }: { topic: string }) {
   }, [topic]);
   if (!frames.length) return null;
   const current = frames[Math.min(step, frames.length - 1)];
+  const editableArray = topic === "bubble-sort" || topic === "binary-search";
+  function applyValues(next: number[]) {
+    setValues(next);
+    setCustom(true);
+    setStep(0);
+    setInvalid("");
+  }
   return (
     <section className="panel">
       <div className="section-heading">
@@ -537,10 +560,7 @@ function CoreLessonDiagram({ topic }: { topic: string }) {
               count: nums.length,
               success: true,
             });
-            setValues(nums);
-            setCustom(true);
-            setStep(0);
-            setInvalid("");
+            applyValues(nums);
           }}
         >
           <label>
@@ -587,10 +607,25 @@ function CoreLessonDiagram({ topic }: { topic: string }) {
         </form>
       </details>
       <p>{current.note}</p>
+      {editableArray && (
+        <p className="caption">
+          블록 순서를 바꾸면 새 입력으로 첫 단계부터 시작해요.
+          {topic === "binary-search" &&
+            " 이진 탐색은 다음 단계에서 입력을 오름차순으로 정렬해요."}
+        </p>
+      )}
       <Structure
         key={"structure-" + topic + exampleIndex}
         topic={topic}
         vars={current.vars}
+        onArrayChange={
+          editableArray
+            ? (next) => {
+                setText(next.join(", "));
+                applyValues(next);
+              }
+            : undefined
+        }
       />
       <ObjectGraph
         key={"objects-" + topic + exampleIndex}

@@ -7,6 +7,7 @@ import {
   checkpoints,
   learningFrames,
   matchesAnswer,
+  parseArrayAnswer,
   type LearningFrame,
 } from "./prediction-model.js";
 import { Structure, LessonDiagram } from "./visualization.js";
@@ -388,6 +389,16 @@ export function Prediction({
   let answerNodes: DiagramNode[] = [],
     answerEdges: DiagramEdge[] = [];
   const vars = q.current.core?.vars ?? {};
+  let answerArray: number[] | undefined;
+  if (practiceTopic(topic.id) === "bubble-sort" && q.field === "a") {
+    const draft = parseArrayAnswer(state.answer, true);
+    const complete = draft.length === vars.a.length && draft.every(
+      (n) =>
+        (typeof n === "number" || typeof n === "string") &&
+        /^-?\d+$/.test(String(n)) && Number.isSafeInteger(Number(n)),
+    );
+    answerArray = complete ? draft.map(Number) : vars.a;
+  }
   if (q.field === "current" && vars.graph) {
     answerNodes = graphPositions(vars.graph).map((p, i) => ({
       ...p,
@@ -481,6 +492,14 @@ export function Prediction({
             )}
           </div>
           <p>다음 단계의 {label}: 어떤 값이 될까요?</p>
+          {answerArray && (
+            <Structure
+              topic="bubble-sort"
+              vars={{ a: answerArray }}
+              arrayLabel="예측할 배열 순서"
+              onArrayChange={(next) => change(JSON.stringify(next))}
+            />
+          )}
           {q.field === "active" && (
             <p className="caption">
               {q.current.advanced?.nodes
